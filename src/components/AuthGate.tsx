@@ -5,20 +5,32 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 
 /**
- * Wraps the app in a login gate. Uses Supabase email magic links — no
- * passwords to manage. supabase-js persists the session in localStorage,
- * so you stay signed in across refreshes on both phone and laptop.
+ * Wraps the app in a login gate: email + password, no emails sent. Accounts
+ * are created in the Supabase dashboard (public sign-ups are off while the
+ * app is private). supabase-js persists the session in localStorage, so you
+ * sign in once per device and stay signed in.
  */
 export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [password, setPassword] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    // Redirect-based sign-ins (magic links, and OAuth providers later) report
+    // failures as ...#error=...&error_description=... in the URL. Surface them
+    // instead of silently showing the login form again.
+    const params = new URLSearchParams(
+      window.location.hash.slice(1) || window.location.search
+    );
+    const redirectError = params.get("error_description") ?? params.get("error");
+    if (redirectError) window.history.replaceState(null, "", window.location.pathname);
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (redirectError) setError(`Sign-in failed: ${redirectError.replace(/\+/g, " ")}`);
+      else if (error) setError(`Sign-in failed: ${error.message}`);
       setSession(data.session);
       setLoading(false);
     });
@@ -30,10 +42,10 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  const sendLink = async (event: FormEvent) => {
+  const signIn = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    setSending(true);
+    setSigningIn(true);
 
     // Free-tier Supabase projects pause when idle; the first request after a
     // wake-up can fail with a transient 5xx while the database restarts.
@@ -42,14 +54,11 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
 
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: window.location.origin },
-      });
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
 
       if (!error) {
-        setSending(false);
-        setSent(true);
+        // onAuthStateChange sets the session and the app renders.
+        setSigningIn(false);
         return;
       }
 
@@ -59,7 +68,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       if (!transient) break;
     }
 
-    setSending(false);
+    setSigningIn(false);
     setError(
       lastError && !/50\d|fetch|network/i.test(lastError)
         ? lastError
@@ -79,40 +88,40 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center p-6">
         <form
-          onSubmit={sendLink}
+          onSubmit={signIn}
           className="w-full max-w-sm space-y-4 rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-2xl backdrop-blur"
         >
           <div>
             <h1 className="text-lg font-semibold text-white">PhotoMap</h1>
-            <p className="text-sm text-slate-400">
-              Enter your email and we&apos;ll send you a sign-in link.
-            </p>
+            <p className="text-sm text-slate-400">Sign in to see your photos.</p>
           </div>
 
-          {sent ? (
-            <p className="text-sm text-emerald-400">
-              Check your inbox — click the link to sign in.
-            </p>
-          ) : (
-            <>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-white/30"
-              />
-              {error && <p className="text-sm text-rose-400">{error}</p>}
-              <button
-                type="submit"
-                disabled={sending}
-                className="w-full rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-950 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {sending ? "Sending…" : "Send sign-in link"}
-              </button>
-            </>
-          )}
+          <input
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-white/30"
+          />
+          <input
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+            className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-white/30"
+          />
+          {error && <p className="text-sm text-rose-400">{error}</p>}
+          <button
+            type="submit"
+            disabled={signingIn}
+            className="w-full rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-950 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {signingIn ? "Signing in…" : "Sign in"}
+          </button>
         </form>
       </div>
     );

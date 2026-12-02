@@ -28,9 +28,11 @@ bundled at `public/data/countries.geo.json` (Natural Earth data, public domain).
 
 ## Accounts
 
-Sign-in is by email magic link (no passwords). Each account only sees and
-changes its own photos and visits — enforced in the database with Row-Level
-Security policies in `supabase/schema.sql`.
+Sign-in is by email + password, and no emails are sent. While the app is
+private, public sign-ups are off and accounts are created in the Supabase
+dashboard. Each account only sees and changes its own photos and visits —
+enforced in the database with Row-Level Security policies in
+`supabase/schema.sql`.
 
 > ℹ️ The `photos` Storage bucket is public-read, so anyone who has a photo's
 > exact URL can open that image. Listing, uploading and deleting are still
@@ -44,11 +46,12 @@ Security policies in `supabase/schema.sql`.
    and **Run**. This creates the `photos` and `visits` tables, their policies,
    and the `photos` Storage bucket. The script is idempotent — re-run it after
    upgrades.
-3. Go to **Authentication → URL Configuration** and add every address you'll
-   open the app from (e.g. `http://localhost:3000` and your deployed URL) to
-   **Redirect URLs**, so magic links land back in the app.
-4. Go to **Project Settings → API** and copy your **Project URL** and **anon public** key.
-5. Copy `.env.local.example` to `.env.local` and paste those two values in.
+3. Go to **Authentication → Users → Add user → Create new user**, enter your
+   email and a password, and tick **Auto Confirm User**.
+4. Go to **Authentication → Sign In / Providers** and turn off **Allow new
+   users to sign up**, so nobody else can create an account.
+5. Go to **Project Settings → API** and copy your **Project URL** and **anon public** key.
+6. Copy `.env.local.example` to `.env.local` and paste those two values in.
 
 > Free-tier projects pause after about a week of inactivity. If sign-in or
 > loading fails after a break, restore the project from the Supabase dashboard.
