@@ -8,20 +8,8 @@ import { cellKey, listVisits, recordVisit, type Visit } from "@/lib/visits";
 import { findCountry, loadCountries, type CountryFeature } from "@/lib/geo";
 import { signOut } from "@/components/AuthGate";
 import PhotoLightbox from "@/components/PhotoLightbox";
-import type { MapStyle } from "@/components/MapView";
 
 type LatLng = [number, number];
-
-const MAP_STYLE_ORDER: MapStyle[] = ["fog", "reveal", "plain"];
-const MAP_STYLE_LABEL: Record<MapStyle, string> = {
-  fog: "🌫️ Fog",
-  reveal: "🛰️ Reveal",
-  plain: "🗺️ Plain",
-};
-
-function isMapStyle(value: string | null): value is MapStyle {
-  return value === "fog" || value === "reveal" || value === "plain";
-}
 
 // 🔹 Pull GPS + capture date out of an image's EXIF, if present.
 async function extractExif(
@@ -59,16 +47,6 @@ export default function Home() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [countries, setCountries] = useState<CountryFeature[]>([]);
-  // Lazy init so the stored preference applies on first render. On the
-  // server there's no localStorage; the button suppresses the (harmless)
-  // hydration diff when the stored value isn't the default.
-  const [mapStyle, setMapStyle] = useState<MapStyle>(() => {
-    if (typeof window === "undefined") return "fog";
-    const stored = localStorage.getItem("map-style");
-    if (isMapStyle(stored)) return stored;
-    // Migrate the old boolean fog toggle.
-    return localStorage.getItem("fog-enabled") === "false" ? "plain" : "fog";
-  });
   const [currentLocation, setCurrentLocation] = useState<LatLng | null>(null);
   const [status, setStatus] = useState<string | null>("Loading photos…");
   const [openGroup, setOpenGroup] = useState<Photo[] | null>(null);
@@ -210,28 +188,13 @@ export default function Home() {
     setStatus(null);
   };
 
-  const cycleMapStyle = () => {
-    setMapStyle((current) => {
-      const next =
-        MAP_STYLE_ORDER[(MAP_STYLE_ORDER.indexOf(current) + 1) % MAP_STYLE_ORDER.length];
-      localStorage.setItem("map-style", next);
-      return next;
-    });
-  };
-
-  // Every photo spot and every visited spot clears the fog around it.
+  // Every photo spot and every place you've been counts as visited.
   const unlocked = useMemo<LatLng[]>(
     () => [...photos.map((p) => p.position), ...visits.map((v) => v.position)],
     [photos, visits]
   );
 
-  const exploredCount = useMemo(
-    () => new Set(unlocked.map((p) => cellKey(p))).size,
-    [unlocked]
-  );
-
-  // Setting foot anywhere in a country unlocks the whole country when
-  // zoomed out.
+  // Setting foot anywhere in a country lights up the whole country.
   const visitedCountries = useMemo(() => {
     if (!countries.length) return [];
     const byId = new Map<string, CountryFeature>();
@@ -246,9 +209,7 @@ export default function Home() {
     <main className="relative min-h-[100dvh] overflow-hidden bg-slate-950">
       <MapView
         photos={photos}
-        unlocked={unlocked}
         visitedCountries={visitedCountries}
-        mapStyle={mapStyle}
         currentLocation={currentLocation}
         onCenterChange={handleCenterChange}
         onOpenGroup={setOpenGroup}
@@ -268,14 +229,6 @@ export default function Home() {
         </button>
         <button
           type="button"
-          onClick={cycleMapStyle}
-          suppressHydrationWarning
-          className="rounded-full border border-white/15 bg-slate-950/80 px-4 py-2 text-sm font-medium text-white shadow-lg backdrop-blur transition hover:bg-slate-900"
-        >
-          {MAP_STYLE_LABEL[mapStyle]}
-        </button>
-        <button
-          type="button"
           onClick={() => void signOut()}
           className="rounded-full border border-white/15 bg-slate-950/80 px-4 py-2 text-sm font-medium text-white shadow-lg backdrop-blur transition hover:bg-slate-900"
         >
@@ -286,7 +239,7 @@ export default function Home() {
       <div className="absolute bottom-4 left-4 z-[1000] rounded-full border border-white/15 bg-slate-950/80 px-4 py-2 text-sm text-white shadow-lg backdrop-blur">
         🌍 {visitedCountries.length}{" "}
         {visitedCountries.length === 1 ? "country" : "countries"} ·{" "}
-        {exploredCount} {exploredCount === 1 ? "place" : "places"} explored
+        {photos.length} {photos.length === 1 ? "photo" : "photos"}
       </div>
 
       {status && (

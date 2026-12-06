@@ -3,24 +3,13 @@
 import L from "leaflet";
 import { useEffect, useRef } from "react";
 import type { Photo } from "@/lib/photos";
-import { drawFog } from "@/lib/fog";
-import { drawReveal, TileCache, SATELLITE_ATTRIBUTION } from "@/lib/reveal";
+import { createDimLayer, updateDimLayer } from "@/lib/highlight";
 import type { CountryFeature } from "@/lib/geo";
-
-/**
- * How the map shows where you've been:
- * - "fog": dark fog of war, holes punched around visited spots.
- * - "reveal": pale road map everywhere, satellite imagery where you've been.
- * - "plain": ordinary map, no overlay.
- */
-export type MapStyle = "fog" | "reveal" | "plain";
 
 type MapViewProps = {
   photos: Photo[];
-  unlocked: [number, number][];
-  /** Countries the user has set foot in — revealed through the fog when zoomed out. */
+  /** Countries the user has been to — shown brighter than the rest of the map. */
   visitedCountries: CountryFeature[];
-  mapStyle: MapStyle;
   currentLocation: [number, number] | null;
   onCenterChange: (center: [number, number]) => void;
   onOpenGroup: (photos: Photo[]) => void;
@@ -48,9 +37,7 @@ function groupPhotos(photos: Photo[]): Photo[][] {
 
 export default function MapView({
   photos,
-  unlocked,
   visitedCountries,
-  mapStyle,
   currentLocation,
   onCenterChange,
   onOpenGroup,
@@ -61,11 +48,8 @@ export default function MapView({
   const currentLocationRef = useRef(currentLocation);
   const onCenterChangeRef = useRef(onCenterChange);
   const onOpenGroupRef = useRef(onOpenGroup);
-  const unlockedRef = useRef(unlocked);
   const visitedCountriesRef = useRef(visitedCountries);
-  const mapStyleRef = useRef(mapStyle);
-  const redrawFogRef = useRef<(() => void) | null>(null);
-  const applyStyleRef = useRef<(() => void) | null>(null);
+  const dimLayerRef = useRef<L.Polygon | null>(null);
 
   useEffect(() => {
     currentLocationRef.current = currentLocation;
@@ -93,86 +77,16 @@ export default function MapView({
       zoomControl: true,
     });
 
-    // Two base looks: the normal road map, and a pale near-white map for the
-    // "reveal" style where locked areas should read as unexplored.
-    const roadLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    });
-    const paleLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    });
+    }).addTo(map);
 
     mapRef.current = map;
     markerLayerRef.current = L.layerGroup().addTo(map);
 
-    // Overlay canvas (fog of war, or the satellite reveal) lives in its own
-    // pane between the tiles (200) and the markers (600), so photo markers
-    // always show above it. The pane pans with the map, so every redraw pins
-    // the canvas back to the viewport origin before painting in container
-    // coordinates.
-    map.createPane("fog");
-    const fogPane = map.getPane("fog")!;
-    fogPane.style.zIndex = "350";
-    fogPane.style.pointerEvents = "none";
-
-    const fogCanvas = document.createElement("canvas");
-    fogCanvas.style.position = "absolute";
-    fogPane.appendChild(fogCanvas);
-    // Scratch canvas for the reveal style's alpha mask; never enters the DOM.
-    const maskCanvas = document.createElement("canvas");
-
-    const redrawFog = () => {
-      const style = mapStyleRef.current;
-      fogCanvas.style.display = style === "plain" ? "none" : "";
-      if (style === "plain") return;
-
-      L.DomUtil.setPosition(fogCanvas, map.containerPointToLayerPoint([0, 0]));
-      if (style === "fog") {
-        drawFog(map, fogCanvas, unlockedRef.current, visitedCountriesRef.current);
-      } else {
-        drawReveal(
-          map,
-          fogCanvas,
-          maskCanvas,
-          unlockedRef.current,
-          visitedCountriesRef.current,
-          tileCache
-        );
-      }
-    };
-
-    // Satellite tiles arrive asynchronously (often many per pan); coalesce
-    // their redraws into one per frame.
-    let redrawQueued = 0;
-    const tileCache = new TileCache(() => {
-      if (redrawQueued) return;
-      redrawQueued = requestAnimationFrame(() => {
-        redrawQueued = 0;
-        redrawFog();
-      });
-    });
-
-    const applyStyle = () => {
-      const wantPale = mapStyleRef.current === "reveal";
-      const wanted = wantPale ? paleLayer : roadLayer;
-      const unwanted = wantPale ? roadLayer : paleLayer;
-      if (map.hasLayer(unwanted)) map.removeLayer(unwanted);
-      if (!map.hasLayer(wanted)) wanted.addTo(map);
-      // The satellite imagery is canvas-drawn, so its credit doesn't come
-      // with a tile layer — toggle it by hand.
-      if (wantPale) map.attributionControl.addAttribution(SATELLITE_ATTRIBUTION);
-      else map.attributionControl.removeAttribution(SATELLITE_ATTRIBUTION);
-    };
-
-    applyStyleRef.current = applyStyle;
-    applyStyle();
-
-    redrawFogRef.current = redrawFog;
-    redrawFog();
-    // "resize" fires from invalidateSize(), which rescues the map when the
-    // initial mobile layout reported zero height — the fog must follow suit.
-    map.on("move zoom moveend zoomend resize", redrawFog);
+    // Dims everything except visited countries. It sits in the overlay pane
+    // (400): above the tiles, below the photo markers (600).
+    dimLayerRef.current = createDimLayer(visitedCountriesRef.current).addTo(map);
 
     const reportCenter = () => {
       const center = map.getCenter();
@@ -194,19 +108,14 @@ export default function MapView({
 
     const handleResize = () => {
       map.invalidateSize();
-      redrawFog();
     };
 
     window.addEventListener("resize", handleResize);
 
     return () => {
-      if (redrawQueued) cancelAnimationFrame(redrawQueued);
       map.off("moveend", reportCenter);
-      map.off("move zoom moveend zoomend resize", redrawFog);
       map.remove();
-      fogCanvas.remove();
-      redrawFogRef.current = null;
-      applyStyleRef.current = null;
+      dimLayerRef.current = null;
       mapRef.current = null;
       markerLayerRef.current = null;
       window.removeEventListener("resize", handleResize);
@@ -214,20 +123,9 @@ export default function MapView({
   }, []);
 
   useEffect(() => {
-    unlockedRef.current = unlocked;
-    redrawFogRef.current?.();
-  }, [unlocked]);
-
-  useEffect(() => {
     visitedCountriesRef.current = visitedCountries;
-    redrawFogRef.current?.();
+    if (dimLayerRef.current) updateDimLayer(dimLayerRef.current, visitedCountries);
   }, [visitedCountries]);
-
-  useEffect(() => {
-    mapStyleRef.current = mapStyle;
-    applyStyleRef.current?.();
-    redrawFogRef.current?.();
-  }, [mapStyle]);
 
   useEffect(() => {
     if (!mapRef.current || !currentLocation) {

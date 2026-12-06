@@ -8,22 +8,12 @@ across your phone and laptop. It installs as a home-screen app (PWA).
 Built with Next.js 16, React 19, Leaflet (`react-leaflet`), Tailwind CSS 4 and
 `exifr` for reading photo GPS data.
 
-## Map styles
+## Visited countries
 
-The style button cycles between three views (your choice is remembered):
-
-- **🌫️ Fog** — the world starts locked under fog and unlocks as you travel.
-  Setting foot in a country reveals the whole country when zoomed out (a
-  lighter, tinted fog); zoom in and the fog closes back over everywhere you
-  haven't actually been — the cleared circle around each visited spot shrinks
-  from ~30 km at region zoom down to street level. A counter tracks countries
-  and places explored.
-- **🛰️ Reveal** — a pale road map where everywhere you've been shows through as
-  satellite imagery (Esri World Imagery), using the same unlock shapes as Fog.
-- **Plain** — just the map and your photos.
-
-Visits record automatically while the app is open (including as you move
-around), and every photo you pin unlocks its spot too. Country borders are
+Countries you've been to stay at full brightness while the rest of the map is
+dimmed, and a counter shows how many countries you've visited. A country counts
+as visited when one of your photos is pinned in it, or when the app sees you
+there (your location is checked while the app is open). Country borders are
 bundled at `public/data/countries.geo.json` (Natural Earth data, public domain).
 
 ## Accounts
