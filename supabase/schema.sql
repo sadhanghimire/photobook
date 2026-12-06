@@ -10,17 +10,37 @@
 create table if not exists public.photos (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references auth.users (id) on delete cascade default auth.uid(),
-  image_path  text not null,
+  image_path  text not null,               -- display copy (~1600px)
+  thumb_path  text,                        -- thumbnail (~320px)
   name        text not null,
   lat         double precision not null,
   lng         double precision not null,
   taken_at    timestamptz,
+  width       integer,                     -- of the display copy
+  height      integer,
+  content_hash     text,                   -- SHA-256 of the original file
+  device_photo_id  text,                   -- phone gallery ID (e.g. MediaStore)
   created_at  timestamptz not null default now()
 );
 
 -- Upgrade path if the table already existed without user_id.
 alter table public.photos
   add column if not exists user_id uuid references auth.users (id) on delete cascade default auth.uid();
+
+-- Upgrade path for compressed copies + dedupe (older rows keep nulls; the app
+-- falls back to the display copy when thumb_path is missing).
+alter table public.photos add column if not exists thumb_path text;
+alter table public.photos add column if not exists width integer;
+alter table public.photos add column if not exists height integer;
+alter table public.photos add column if not exists content_hash text;
+alter table public.photos add column if not exists device_photo_id text;
+
+-- The same photo can't be stored twice per user, whether it's recognised by
+-- its bytes or by its ID in the phone's gallery. NULLs don't collide.
+create unique index if not exists photos_user_content_hash_key
+  on public.photos (user_id, content_hash);
+create unique index if not exists photos_user_device_photo_id_key
+  on public.photos (user_id, device_photo_id);
 
 alter table public.photos enable row level security;
 
@@ -44,7 +64,8 @@ create policy "delete own photos"
   using (auth.uid() = user_id);
 
 -- 2. Storage bucket -----------------------------------------------------------
--- Files are stored under a per-user folder: "<user_id>/<uuid>.jpg".
+-- Files are stored under a per-user folder: "<user_id>/<photo_id>/display.jpg"
+-- and ".../thumb.jpg" (older uploads: "<user_id>/<uuid>.jpg").
 -- Policies use the first path segment to enforce ownership.
 insert into storage.buckets (id, name, public)
 values ('photos', 'photos', true)

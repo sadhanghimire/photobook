@@ -8,6 +8,19 @@ across your phone and laptop. It installs as a home-screen app (PWA).
 Built with Next.js 16, React 19, Leaflet (`react-leaflet`), Tailwind CSS 4 and
 `exifr` for reading photo GPS data.
 
+## Photo storage
+
+Originals never leave your device. Each upload is decoded once in the browser
+and stored as two JPEGs: a display copy (long edge 1600px, ~300-500 KB) and a
+thumbnail (long edge 320px, ~20 KB) used for map markers. They live at
+`<user_id>/<photo_id>/display.jpg` and `.../thumb.jpg`, with a one-year cache
+header since they never change. The re-encoded files carry no EXIF; location
+and capture date are stored in the `photos` row instead.
+
+Uploading the same photo twice is skipped: each row stores a SHA-256 of the
+original file, plus a `device_photo_id` column for the phone's own gallery ID
+once the native app sends it. Both are unique per user.
+
 ## Visited countries
 
 Countries you've been to stay at full brightness while the rest of the map is

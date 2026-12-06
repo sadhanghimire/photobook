@@ -167,6 +167,8 @@ export default function Home() {
     if (!files.length) return;
 
     let done = 0;
+    let duplicates = 0;
+    const failed: string[] = [];
     for (const file of files) {
       setStatus(`Uploading ${++done}/${files.length}…`);
 
@@ -176,16 +178,23 @@ export default function Home() {
         const { position: exifPos, takenAt } = await extractExif(file);
         const position = exifPos ?? (await resolvePosition());
 
-        const photo = await uploadPhoto(file, position, takenAt);
-        setPhotos((current) => [...current, photo]);
+        const result = await uploadPhoto(file, { position, takenAt });
+        if (result.status === "duplicate") {
+          duplicates++;
+        } else {
+          setPhotos((current) => [...current, result.photo]);
+        }
       } catch (err) {
-        console.error("Upload failed:", err);
-        setStatus(`Upload failed for ${file.name}.`);
-        return;
+        console.error(`Upload failed for ${file.name}:`, err);
+        failed.push(file.name);
       }
     }
 
-    setStatus(null);
+    const notes = [
+      duplicates && `${duplicates} already uploaded`,
+      failed.length && `${failed.length} failed (${failed.join(", ")})`,
+    ].filter(Boolean);
+    setStatus(notes.length ? `Skipped: ${notes.join(" · ")}` : null);
   };
 
   // Every photo spot and every place you've been counts as visited.

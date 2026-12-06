@@ -167,7 +167,7 @@ export default function MapView({
             <div class="relative h-16 w-16 cursor-pointer">
               ${stackBehind}
               <div class="absolute inset-0 flex items-center justify-center overflow-hidden rounded-2xl border border-white/70 bg-slate-900 shadow-2xl ring-4 ring-slate-950">
-                <img src="${cover.url}" alt="" class="h-full w-full object-cover" />
+                <img src="${cover.thumbUrl}" alt="" class="h-full w-full object-cover" />
               </div>
               ${badge}
             </div>

@@ -112,7 +112,7 @@ export default function PhotoLightbox({ photos, onClose }: PhotoLightboxProps) {
               }`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.url} alt={p.name} className="h-full w-full object-cover" />
+              <img src={p.thumbUrl} alt={p.name} className="h-full w-full object-cover" />
             </button>
           ))}
         </div>
